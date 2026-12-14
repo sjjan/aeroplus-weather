@@ -294,7 +294,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 z1";
+const APP_VERSION="2026-12-14 z2";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -537,30 +537,40 @@ function stormLevel(cape,li,pr,shear){
   return 0;
 }
 function stormGrid(){
-  const b=MAP.getBounds().pad(.15), s=Math.max(-80,b.getSouth()), n=Math.min(80,b.getNorth()), w=b.getWest(), e=b.getEast();
-  const step=Math.max(.25,Math.ceil(Math.max(e-w,(n-s)*1.3)/19/.25)*.25);
-  const lat0=Math.floor(s/step)*step, lon0=Math.floor(w/step)*step, ny=Math.min(20,Math.ceil((n-lat0)/step)+1), nx=Math.min(20,Math.ceil((e-lon0)/step)+1);
+  // at most 11 x 11 points, on a fixed world grid so points are shared when you pan (and come from the cache)
+  const b=MAP.getBounds().pad(.1), s=Math.max(-80,b.getSouth()), n=Math.min(80,b.getNorth()), w=b.getWest(), e=b.getEast();
+  const step=Math.max(.5,Math.ceil(Math.max(e-w,n-s)/10/.5)*.5);
+  const lat0=Math.floor(s/step)*step, lon0=Math.floor(w/step)*step, ny=Math.min(11,Math.ceil((n-lat0)/step)+1), nx=Math.min(11,Math.ceil((e-lon0)/step)+1);
   return {lat0,lon0,step,nx,ny};
 }
+const STORM_CACHE=new Map();   // "time|lat|lon" -> level, kept for the session
 async function loadStorms(){
   if(!(ST.layers.storms&&!ST.sat)) return;
-  const my=++STORM.req, G=stormGrid(), t=stormTime(), lat=[], lon=[];
-  for(let j=0;j<G.ny;j++) for(let i=0;i<G.nx;i++){ lat.push(+(G.lat0+j*G.step).toFixed(2)); lon.push(+(((G.lon0+i*G.step+540)%360)-180).toFixed(2)); }
-  const hs=t.toISOString().slice(0,13)+":00";
-  const url=`https://api.open-meteo.com/v1/forecast?latitude=${lat.join(",")}&longitude=${lon.join(",")}&models=gfs_seamless&hourly=cape,lifted_index,precipitation,wind_speed_500hPa,wind_speed_10m&wind_speed_unit=kn&timezone=GMT&start_hour=${hs}&end_hour=${hs}`;
-  let j; try{ const r=await fetch(url); if(!r.ok) throw new Error(r.status); j=await r.json(); }catch(e){ if(my===STORM.req) toast("Thunderstorm risk not available right now"); return; }
+  if(STORM.blocked&&Date.now()<STORM.blocked){ toast(STORM.blockMsg); return; }
+  const my=++STORM.req, G=stormGrid(), t=stormTime(), hs=t.toISOString().slice(0,13)+":00";
+  const pts=[]; for(let j=0;j<G.ny;j++) for(let i=0;i<G.nx;i++){ const la=+(G.lat0+j*G.step).toFixed(2), lo=+(((G.lon0+i*G.step+540)%360)-180).toFixed(2); pts.push({la,lo,k:hs+"|"+la+"|"+lo}); }
+  const need=pts.filter(p=>!STORM_CACHE.has(p.k));
+  if(need.length){
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${need.map(p=>p.la).join(",")}&longitude=${need.map(p=>p.lo).join(",")}&models=gfs_seamless&hourly=cape,lifted_index,precipitation,wind_speed_500hPa,wind_speed_10m&wind_speed_unit=kn&timezone=GMT&start_hour=${hs}&end_hour=${hs}`;
+    let j; try{ const r=await fetch(url);
+      if(r.status===429){ let why=""; try{ why=(await r.json()).reason||""; }catch(e){}
+        STORM.blocked=Date.now()+(/daily/i.test(why)?3*3600e3:15*60e3);
+        STORM.blockMsg=/daily/i.test(why)?"Free weather-data limit for today reached (Open-Meteo). Back tomorrow.":"Weather-data limit reached for now (Open-Meteo). Try again in a few minutes.";
+        if(my===STORM.req) toast(STORM.blockMsg); return; }
+      if(!r.ok) throw new Error(r.status); j=await r.json(); }catch(e){ if(my===STORM.req) toast("Thunderstorm risk not available right now"); return; }
+    if(!Array.isArray(j)) j=[j];
+    j.forEach((r,k)=>{ const h=r.hourly||{}, g=a=>a&&a.length?a[0]:null;
+      STORM_CACHE.set(need[k].k,stormLevel(g(h.cape),g(h.lifted_index),g(h.precipitation),Math.abs((g(h.wind_speed_500hPa)||0)-(g(h.wind_speed_10m)||0)))); });
+  }
   if(my!==STORM.req||!(ST.layers.storms&&!ST.sat)) return;
-  if(!Array.isArray(j)) j=[j];
-  const v=new Float32Array(G.nx*G.ny);
-  j.forEach((r,k)=>{ const h=r.hourly||{}, g=a=>a&&a.length?a[0]:null;
-    v[k]=stormLevel(g(h.cape),g(h.lifted_index),g(h.precipitation),Math.abs((g(h.wind_speed_500hPa)||0)-(g(h.wind_speed_10m)||0))); });
+  const v=new Float32Array(G.nx*G.ny); pts.forEach((p,k)=>v[k]=STORM_CACHE.get(p.k)||0);
   drawStorms(G,v);
 }
 function drawStorms(G,v){
   // picture in Web Mercator so the areas sit right at every latitude
   const W=Math.max(2,G.nx-1), Hh=Math.max(2,G.ny-1), south=G.lat0, north=G.lat0+(G.ny-1)*G.step, west=G.lon0, east=G.lon0+(G.nx-1)*G.step;
   const my=l=>Math.log(Math.tan(Math.PI/4+l*Math.PI/360)), yS=my(south), yN=my(north);
-  const pw=Math.min(1400,(G.nx-1)*60), ph=Math.round(pw*(yN-yS)/((east-west)*Math.PI/180));
+  const pw=Math.min(1400,(G.nx-1)*110), ph=Math.round(pw*(yN-yS)/((east-west)*Math.PI/180));
   const cv=document.createElement("canvas"); cv.width=pw; cv.height=ph; const g=cv.getContext("2d"), img=g.createImageData(pw,ph), d=img.data;
   const at=(i,j)=>v[Math.min(G.ny-1,Math.max(0,j))*G.nx+Math.min(G.nx-1,Math.max(0,i))];
   const val=new Float32Array(pw*ph);
