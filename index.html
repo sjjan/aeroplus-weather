@@ -174,9 +174,13 @@ body.app{overflow:hidden}
 #timePill{position:absolute;z-index:500;left:50%;transform:translateX(-50%);bottom:14px;background:rgba(32,36,52,.86);color:#fff;border-radius:14px;padding:8px 12px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;box-shadow:0 3px 12px rgba(0,0,0,.25);backdrop-filter:blur(6px);white-space:nowrap}
 #timePill button{background:none;border:none;color:#fff;font-size:16px;cursor:pointer;padding:0 2px}
 #timePill input[type=range]{width:min(180px,32vw);accent-color:#fff}
-#legend{position:absolute;z-index:500;left:12px;bottom:14px;cursor:pointer;background:rgba(255,255,255,.95);border-radius:12px;padding:7px 10px;font-size:11.5px;box-shadow:0 3px 12px rgba(0,0,0,.15);display:flex;gap:9px;align-items:center}
+#legend{position:absolute;z-index:500;left:12px;bottom:14px;cursor:pointer;background:rgba(255,255,255,.95);border-radius:12px;padding:7px 10px;font-size:11.5px;box-shadow:0 3px 12px rgba(0,0,0,.15);display:flex;flex-direction:column;gap:6px;max-width:calc(100% - 24px)}
+#legend .lr{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+#legend .lb b{font-size:11px;font-weight:700;color:#3d4452;display:block;margin-bottom:2px}
+#legend .bar{height:8px;border-radius:4px;width:230px;max-width:100%;border:1px solid rgba(0,0,0,.12)}
+#legend .tk{display:flex;justify-content:space-between;width:230px;max-width:100%;font-size:10px;color:#5d6575;margin-top:1px}
 #legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
-@media(max-width:700px){ #legend{bottom:66px} #legend span{font-size:11px} }
+@media(max-width:700px){ #legend{bottom:66px} #legend .lr span{font-size:11px} #legend .bar,#legend .tk{width:200px} }
 .leaflet-marker-icon.dot{cursor:pointer}
 .stn{position:relative}
 .stn .d{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;border:2px solid #2a2f3a;box-shadow:inset -3px -3px 5px rgba(0,0,0,.25),inset 2px 2px 4px rgba(255,255,255,.5)}
@@ -233,7 +237,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
     <button class="fbtn" style="left:12px;top:12px" onclick="locateMe()" title="My location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
     <button class="fbtn" style="left:12px;top:66px" onclick="loadMetars(true);refreshOverlays()" title="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5M20 20v-4h-4"/></svg></button>
     <button class="fbtn" id="lyrBtn" style="right:12px;top:12px" onclick="openLayers()" title="Layers"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
-    <div id="legend" onclick="openLayers()"><span><i style="background:#268e26"></i>VFR</span><span><i style="background:#3a5ae7"></i>MVFR</span><span><i style="background:#e48206"></i>IFR</span><span><i style="background:#df3e11"></i>Int.</span><span><i style="background:#ad0000"></i>V.int.</span></div>
+    <div id="legend" onclick="openLayers()"></div>
     <div id="timePill" style="display:none"><button onclick="toggleAnim()" id="playBtn">▶</button><input type="range" id="tslider" min="0" max="0" value="0" oninput="showFrame(+this.value)"><span id="ttime">--:--</span></div>
   </div>
 
@@ -265,7 +269,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 l";
+const APP_VERSION="2026-12-14 m";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -390,11 +394,67 @@ const LAYERS=[
   ["cth","Cloud top height","Colour-coded cloud tops (EUMETSAT)"],
   ["lightning","Lightning","Recent lightning flashes from space (EUMETSAT MTG)"],
   ["winds","Winds aloft","Wind and temperature at the selected level (Open-Meteo)"]];
+const RES={ir:1000,cth:3000,satprecip:3000};   // native pixel size in metres, used to smooth the images
+const EUM="https://view.eumetsat.int/geoserver/wms", HALF=20037508.342789244;
+// EUMETSAT image drawn smoothly: fetched at about its own resolution (plus a 1-pixel border) and enlarged with
+// bilinear smoothing, instead of the blocky squares the server gives when you zoom in
+const SmoothWMS=L.GridLayer.extend({
+  initialize(layer,o){ this._lyr=layer; this._t=0; L.setOptions(this,Object.assign({attribution:"EUMETSAT",tileSize:256,updateWhenZooming:false,keepBuffer:1},o)); },
+  setParams(p){ this._t=p&&p._t||Date.now(); this.redraw(); return this; },
+  createTile(c,done){
+    const cv=document.createElement("canvas"); cv.width=cv.height=256;
+    const size=2*HALF/Math.pow(2,c.z), x0=-HALF+c.x*size, y1=HALF-c.y*size;
+    const n=Math.max(2,Math.min(256,Math.round(size/this.options.res))), px=size/n, w=n+2;
+    const bbox=[x0-px,y1-size-px,x0+size+px,y1+px].join(",");
+    const img=new Image(); img.crossOrigin="anonymous";
+    img.onload=()=>{ const g=cv.getContext("2d"); g.imageSmoothingEnabled=true; g.imageSmoothingQuality="high"; g.drawImage(img,1,1,n,n,0,0,256,256); done(null,cv); };
+    img.onerror=()=>done(null,cv);
+    img.src=`${EUM}?service=WMS&request=GetMap&version=1.3.0&layers=${this._lyr}&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=${w}&height=${w}&bbox=${bbox}${this._t?"&_t="+this._t:""}`;
+    return cv; }
+});
+// Lightning as yellow dots: the flash-area image is read in a coarse grid and every lit cell becomes a dot
+const LightningLayer=L.GridLayer.extend({
+  initialize(layer,o){ this._lyr=layer; this._t=0; L.setOptions(this,Object.assign({attribution:"EUMETSAT",tileSize:256,updateWhenZooming:false},o)); },
+  setParams(p){ this._t=p&&p._t||Date.now(); this.redraw(); return this; },
+  createTile(c,done){
+    const cv=document.createElement("canvas"); cv.width=cv.height=256;
+    const size=2*HALF/Math.pow(2,c.z), x0=-HALF+c.x*size, y1=HALF-c.y*size, n=Math.min(32,Math.max(8,Math.round(size/4000)*2));
+    const img=new Image(); img.crossOrigin="anonymous";
+    img.onload=()=>{ try{ const t=document.createElement("canvas"); t.width=t.height=n; const tg=t.getContext("2d"); tg.drawImage(img,0,0);
+        const d=tg.getImageData(0,0,n,n).data, g=cv.getContext("2d"), cell=256/n, r=Math.max(3.5,Math.min(7,cell*.38));
+        g.fillStyle="#ffe100"; g.strokeStyle="#6b5200"; g.lineWidth=1.2;
+        for(let i=0;i<n*n;i++){ if(d[i*4+3]<40) continue; const cx=(i%n+.5)*cell, cy=(Math.floor(i/n)+.5)*cell;
+          g.beginPath(); g.arc(cx,cy,r,0,2*Math.PI); g.fill(); g.stroke(); }
+      }catch(e){} done(null,cv); };
+    img.onerror=()=>done(null,cv);
+    img.src=`${EUM}?service=WMS&request=GetMap&version=1.3.0&layers=${this._lyr}&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=${n}&height=${n}&bbox=${[x0,y1-size,x0+size,y1].join(",")}${this._t?"&_t="+this._t:""}`;
+    return cv; }
+});
+// legend for every colour layer that is switched on
+const LEG={
+  radar:["Rain radar","linear-gradient(90deg,#9ee6f5,#2fa8dc,#0a6fb0,#f6e500,#ff9b00,#ff3c00,#c00000,#ff66ff)",["light","moderate","heavy","extreme"]],
+  afr:["Satellite rain (Africa)","linear-gradient(90deg,#f4fbc2,#b7e2b1,#6ccabc,#2fb0c8,#1e8fc4,#2166b0,#23519d,#102c8a)",["0.5","5","20","50+ mm/h"]],
+  satprecip:["Satellite rain","linear-gradient(90deg,#f4fbc2,#b7e2b1,#6ccabc,#2fb0c8,#1e8fc4,#2166b0,#23519d,#102c8a)",["0.5","5","20","50+ mm/h"]],
+  cth:["Cloud top","linear-gradient(90deg,#000,#5b2a0e,#a3209d,#1010ff,#00e5ff,#00b400,#e8f000,#ff8a00,#ff1a00,#b8b8b8,#fff)",["FL010","FL140","FL270","FL400","FL520"]],
+  ir:["Infrared clouds","linear-gradient(90deg,rgba(255,255,255,.15),#9aa0a8,#fff)",["low / warm","high / cold"]]};
+function drawLegend(){
+  const el=document.getElementById("legend"); if(!el) return; let h="";
+  if(ST.layers.metar) h+=`<div class="lr"><span><i style="background:#268e26"></i>VFR</span><span><i style="background:#3a5ae7"></i>MVFR</span><span><i style="background:#e48206"></i>IFR</span><span><i style="background:#df3e11"></i>Int.</span><span><i style="background:#ad0000"></i>V.int.</span></div>`;
+  ["radar","afr","satprecip","cth","ir"].forEach(k=>{ const on=k==="afr"?!!OVL.afr:(ST.layers[k]&&!ST.sat); if(!on) return; const [t,gr,lb]=LEG[k];
+    h+=`<div class="lb"><b>${t}</b><div class="bar" style="background:${gr}"></div><div class="tk">${lb.map(x=>`<span>${x}</span>`).join("")}</div></div>`; });
+  if(ST.layers.lightning&&!ST.sat) h+=`<div class="lr"><span><i style="background:#ffe100;border-color:#6b5200"></i>Lightning, last 10 min</span></div>`;
+  el.innerHTML=h; el.style.display=h?"flex":"none";
+}
 const WMS={ir:["mtg_fd:ir105_hrfi",.55],cth:["msg_fes:cth",.6],satprecip:["msg_fes:h60b",.8],lightning:["mtg_fd:li_afa",1]};
 function applyLayers(){
   for(const k in WMS){ const on=ST.layers[k]&&!ST.sat;
-    if(on&&!OVL[k]){ OVL[k]=L.tileLayer.wms("https://view.eumetsat.int/geoserver/wms",{layers:WMS[k][0],format:"image/png",transparent:true,version:"1.3.0",opacity:WMS[k][1],attribution:"EUMETSAT",zIndex:k==="ir"?300:k==="lightning"?420:350}).addTo(MAP); }
+    if(on&&!OVL[k]){ OVL[k]=(k==="lightning"?new LightningLayer(WMS[k][0],{zIndex:430}):new SmoothWMS(WMS[k][0],{res:RES[k],opacity:WMS[k][1],zIndex:k==="ir"?300:350})).addTo(MAP); }
     if(!on&&OVL[k]){ MAP.removeLayer(OVL[k]); delete OVL[k]; } }
+  // Africa: hardly any ground radar there, so "Rain radar" also shows satellite rain (only south of 35°N)
+  const afr=ST.layers.radar&&!ST.layers.satprecip&&!ST.sat;
+  if(afr&&!OVL.afr) OVL.afr=new SmoothWMS(WMS.satprecip[0],{res:RES.satprecip,opacity:.85,zIndex:390,bounds:L.latLngBounds([-37,-20],[35,56])}).addTo(MAP);
+  if(!afr&&OVL.afr){ MAP.removeLayer(OVL.afr); delete OVL.afr; }
+  drawLegend();
   if(ST.layers.radar&&!ST.sat) startRadar(); else stopRadar();
   if(ST.layers.winds) loadWinds(); else if(WIND_LAYER){ MAP.removeLayer(WIND_LAYER); WIND_LAYER=null; }
   drawStations();
