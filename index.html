@@ -269,7 +269,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 q";
+const APP_VERSION="2026-12-14 r";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -348,7 +348,7 @@ function initMap(){
   CANVAS=L.canvas({padding:.3});
   setBase();
   STN_LAYER=L.layerGroup().addTo(MAP);
-  MAP.on("moveend zoomend",()=>{ ST.center=[MAP.getCenter().lat,MAP.getCenter().lng]; ST.zoom=MAP.getZoom(); save(); drawStations(); if(ST.layers.winds) loadWinds(); if(ST.sat) satRefreshDebounced(); });
+  MAP.on("moveend zoomend",()=>{ ST.center=[MAP.getCenter().lat,MAP.getCenter().lng]; ST.zoom=MAP.getZoom(); save(); drawStations(); if(ST.layers.winds) loadWinds(); if(ST.sat) satRefreshDebounced(); drawLegend(); });
   applyLayers();
 }
 function setBase(){
@@ -459,7 +459,7 @@ const LEG={
 function drawLegend(){
   const el=document.getElementById("legend"); if(!el) return; let h="";
   if(ST.layers.metar) h+=`<div class="lr"><span><i style="background:#268e26"></i>VFR</span><span><i style="background:#3a5ae7"></i>MVFR</span><span><i style="background:#e48206"></i>IFR</span><span><i style="background:#df3e11"></i>Int.</span><span><i style="background:#ad0000"></i>V.int.</span></div>`;
-  ["radar","afr","satprecip","cth","ir"].forEach(k=>{ const on=k==="afr"?!!OVL.afr:(ST.layers[k]&&!ST.sat); if(!on) return; const [t,gr,lb]=LEG[k];
+  ["radar","afr","satprecip","cth","ir"].forEach(k=>{ const on=k==="afr"?!!(OVL.afr&&MAP&&MAP.getBounds().intersects(OVL.afr.options.bounds)):(ST.layers[k]&&!ST.sat); if(!on) return; const [t,gr,lb]=LEG[k];
     h+=`<div class="lb"><b>${t}</b><div class="bar" style="background:${gr}"></div><div class="tk">${lb.map(x=>`<span>${x}</span>`).join("")}</div></div>`; });
   if(ST.layers.lightning&&!ST.sat) h+=`<div class="lr"><span><i style="background:#ffe100;border-color:#6b5200"></i>Lightning, last 10 min</span></div>`;
   el.innerHTML=h; el.style.display=h?"flex":"none";
