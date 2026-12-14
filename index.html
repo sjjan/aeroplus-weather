@@ -269,7 +269,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 r";
+const APP_VERSION="2026-12-14 s";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -394,7 +394,7 @@ const LAYERS=[
   ["cth","Cloud top height","Colour-coded cloud tops (EUMETSAT)"],
   ["lightning","Lightning","Recent lightning flashes from space (EUMETSAT MTG)"],
   ["winds","Winds aloft","Wind and temperature at the selected level (Open-Meteo)"]];
-const RES={ir:1500,cth:4000,satprecip:4000};   // native pixel size in metres, used to smooth the images
+const RES={ir:1500,cth:6000,satprecip:6000};   // native pixel size in metres, used to smooth the images
 const EUM="https://view.eumetsat.int/geoserver/wms", HALF=20037508.342789244;
 // EUMETSAT image drawn smoothly: fetched at about its own resolution (plus a 1-pixel border) and enlarged with
 // bilinear smoothing, instead of the blocky squares the server gives when you zoom in
@@ -405,7 +405,7 @@ const SmoothWMS=L.GridLayer.extend({
     const cv=document.createElement("canvas"); cv.width=cv.height=256;
     const size=2*HALF/Math.pow(2,c.z), mpp=size/256, x0=-HALF+c.x*size, y1=HALF-c.y*size;
     // blur radius about one satellite pixel; the image is fetched with a border so neighbouring tiles join without seams
-    const r=Math.min(20,Math.round(this.options.res/mpp)), m=r*3, w=256+2*m;
+    const r=Math.max(2,Math.min(20,Math.round(this.options.res/mpp))), m=r*3, w=256+2*m;
     const bbox=[x0-m*mpp,y1-size-m*mpp,x0+size+m*mpp,y1+m*mpp].join(",");
     const img=new Image(); img.crossOrigin="anonymous";
     img.onload=()=>{ try{ const g=cv.getContext("2d");
