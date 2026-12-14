@@ -1,6 +1,6 @@
 {
   "name": "AeroPlus Weather",
-  "short_name": "AP Weather",
+  "short_name": "Weather",
   "description": "Aviation weather: METAR map, radar, satellite, lightning, winds aloft",
   "start_url": "./",
   "scope": "./",

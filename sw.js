@@ -3,7 +3,7 @@
 // app opens instantly and works offline; a fresh copy is fetched in the background.
 // Bump CACHE_VERSION (and APP_VERSION in index.html) with every release:
 // that is what makes the app show "New version available".
-const CACHE_VERSION = '2026-12-14h';
+const CACHE_VERSION = '2026-12-14i';
 const CACHE_NAME = 'aeroplus-weather-' + CACHE_VERSION;
 
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './vendor/leaflet.js', './vendor/leaflet.css', './stations.json'];
