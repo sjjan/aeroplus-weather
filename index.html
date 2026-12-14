@@ -291,7 +291,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 x";
+const APP_VERSION="2026-12-14 y";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -806,7 +806,7 @@ function drawGramet(){
   out.innerHTML=`<div class="gwrap" style="position:relative"><div class="gtitle">${esc(D.route.wps.map(w=>w.id).join(" – "))}<span>${fmt(f)} → ${fmt(l)} · FL${String(D.fl).padStart(3,"0")} · ${D.tas} kt</span></div>
     <canvas id="gCanvas"></canvas><div id="gTip"></div>
     <div class="glegend"><span><i style="background:#eef2ff;border:1px solid #c5cde0"></i>Cloud</span><span><i style="background:#96e1a0"></i>Icing risk</span><span><i style="background:#cfe0ff;border:1px dashed #8aa"></i>Precipitation</span>
-      <span><i style="background:#ff4d4f;height:3px"></i>0°C</span><span><i style="background:#ffb3b3;height:3px"></i>−10°C</span><span><i style="background:#ffd60a;height:3px"></i>Cruise level</span><span><b style="color:#e5484d">⚡ CB</b> thunderstorm risk</span></div>
+      <span><i style="background:#ff4d4f;height:3px"></i>0°C</span><span><i style="background:#ff9ff3;height:3px"></i>−20°C</span><span><i style="background:#ffd60a;height:3px"></i>Cruise level</span><span><b style="color:#e5484d">⚡ CB</b> thunderstorm risk</span></div>
     <div class="glegend" style="padding-top:0">Model ${esc(D.model)} · loaded ${D.made.toISOString().slice(11,16)}Z · tap the picture for details</div></div>
     <div class="gh">At FL${String(D.fl).padStart(3,"0")}</div><div class="gscroll">${Gramet.table(D)}</div>`;
   const cv=document.getElementById("gCanvas"); Gramet.draw(cv,D);

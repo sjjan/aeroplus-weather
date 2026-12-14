@@ -230,13 +230,16 @@
     sky.addColorStop(0, "#14295e"); sky.addColorStop(.55, "#2e57a6"); sky.addColorStop(1, "#6f98d8");
     g.fillStyle = sky; g.fillRect(L0, T0, PW, PH);
 
-    // clouds, icing and precipitation: one cell per CSS pixel, scaled up smoothly
-    const cw = 1, ch = 1, nx = Math.ceil(PW), ny = Math.ceil(PH);
-    const img = g.createImageData(nx, ny), dat = img.data;
+    // Clouds are drawn on their own layer and softened (fluffy edges, lit from above, darker with CAPE);
+    // icing and precipitation go on a second, sharper layer on top so they stay readable.
+    const nx = Math.ceil(PW), ny = Math.ceil(PH);
+    const img = g.createImageData(nx, ny), dat = img.data, img2 = g.createImageData(nx, ny), dat2 = img2.data;
     const terr = [];
+    const fbm = (x, z) => smooth(x / 26, z / 1300) * .45 + smooth(x / 11, z / 520) * .35 + smooth(x / 5, z / 240) * .2;
     for (let ix = 0; ix < nx; ix++) {
       const x = L0 + ix + .5, [A, B, f] = colAt(x), elev = A.elev + (B.elev - A.elev) * f;
-      const pr = A.precip + (B.precip - A.precip) * f; terr[ix] = elev;
+      const pr = A.precip + (B.precip - A.precip) * f, cape = A.cape + (B.cape - A.cape) * f; terr[ix] = elev;
+      const dark = Math.max(0, Math.min(1, (cape - 300) / 1700));
       let base = null;
       for (let iy = ny - 1; iy >= 0; iy -= 2) {
         const z = (ny - iy - .5) / PH * top; if (z < elev) continue;
@@ -245,30 +248,43 @@
       for (let iy = 0; iy < ny; iy++) {
         const z = (ny - iy - .5) / PH * top; if (z < elev) continue;
         const cc = v2(A, B, f, z, "cc") || 0; let t = null, rh = 0;
-        let r = 0, gg = 0, b = 0, a = 0;
-        if (cc > 8) {
-          // puffy cloud: smooth noise lets broken layers look like cloud blobs
-          const nz = smooth(x / 14, z / 700) * .6 + smooth(x / 6, z / 260) * .4;
-          const alpha = Math.max(0, Math.min(1, (cc / 100 * 1.4 - (1 - nz) * .7) * 1.7));
-          if (alpha > 0) { const sh = 228 + nz * 27; r = sh; gg = sh; b = 255; a = alpha * .96; }
+        const k = (iy * nx + ix) * 4;
+        if (cc > 10) {
+          const amt = Math.max(0, Math.min(1, (cc - 15) / 60)), nz = fbm(x, z);
+          const alpha = Math.max(0, Math.min(1, (amt * 1.3 - (1 - nz) * .8) * 1.6));
+          if (alpha > 0) {
+            // lit from above: brighter where there is little cloud just above, grey towards the base
+            const above = v2(A, B, f, z + 900, "cc") || 0, lit = 1 - Math.min(1, above / 100) * .55;
+            const sh = (205 + 50 * lit * (.7 + nz * .3)) * (1 - dark * .42);
+            dat[k] = sh; dat[k + 1] = sh; dat[k + 2] = Math.min(255, sh + 10 + dark * 6); dat[k + 3] = alpha * 250;
+          }
         }
         if (cc > 35 || pr > .15) { t = v2(A, B, f, z, "t"); rh = v2(A, B, f, z, "rh") || 0; }
+        let r = 0, gg = 0, b = 0, a = 0;
         // icing: cloud between 0 and -20 °C
         if (t != null && t <= 0 && t >= -20 && (cc > 40 || rh > 88)) {
           const sev = (t > -12 ? 1 : .6) * Math.min(1, (Math.max(cc, (rh - 80) * 5) - 30) / 50);
-          if (sev > 0) { const ia = .5 * sev; r = r * (1 - ia) + 120 * ia; gg = gg * (1 - ia) + 215 * ia; b = b * (1 - ia) + 135 * ia; a = Math.max(a, .6 * sev); }
+          if (sev > 0) { r = 120; gg = 215; b = 135; a = .5 * sev * Math.min(1, (dat[k + 3] || 0) / 160); }
         }
         // precipitation streaks below the cloud base
         if (pr > .15 && base != null && z < base && (ix % 4 < 1)) {
           const pa = Math.min(.55, pr / 3 + .2), cold = t != null && t < 1;
-          r = r * (1 - pa) + (cold ? 255 : 160) * pa; gg = gg * (1 - pa) + (cold ? 255 : 195) * pa; b = b * (1 - pa) + 255 * pa; a = Math.max(a, pa);
+          r = cold ? 255 : 160; gg = cold ? 255 : 195; b = 255; a = Math.max(a, pa);
         }
-        if (a <= 0) continue;
-        const k = (iy * nx + ix) * 4; dat[k] = r; dat[k + 1] = gg; dat[k + 2] = b; dat[k + 3] = a * 255;
+        if (a > 0) { dat2[k] = r; dat2[k + 1] = gg; dat2[k + 2] = b; dat2[k + 3] = a * 255; }
       }
     }
-    const tmp = document.createElement("canvas"); tmp.width = nx; tmp.height = ny; tmp.getContext("2d").putImageData(img, 0, 0);
-    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(tmp, L0, T0, PW, PH);
+    // soften: shrink and enlarge again (works on every browser, unlike ctx.filter on older iOS)
+    const soft = (im, div) => { const a = document.createElement("canvas"); a.width = nx; a.height = ny; a.getContext("2d").putImageData(im, 0, 0);
+      const b = document.createElement("canvas"); b.width = Math.max(1, Math.round(nx / div)); b.height = Math.max(1, Math.round(ny / div));
+      const bg = b.getContext("2d"); bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = "high"; bg.drawImage(a, 0, 0, b.width, b.height); return [a, b]; };
+    const [cSharp, cSoft] = soft(img, 4), [, iSoft] = soft(img2, 3);
+    g.save(); g.beginPath(); g.rect(L0, T0, PW, PH); g.clip();
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.globalAlpha = .9; g.drawImage(cSoft, L0, T0, PW, PH);    // soft, fluffy body and edges
+    g.globalAlpha = .4; g.drawImage(cSharp, L0, T0, PW, PH);   // a little texture inside
+    g.globalAlpha = 1; g.drawImage(iSoft, L0, T0, PW, PH);     // icing and precipitation
+    g.restore();
 
     // CB / thunderstorm marks where CAPE is high and the column is cloudy
     g.font = "bold 13px -apple-system,sans-serif"; g.textAlign = "center";
@@ -280,7 +296,7 @@
       g.fillStyle = "#e5484d"; g.fillText("⚡", x, y + 4); g.font = "bold 10px -apple-system,sans-serif"; g.fillText("CB", x, y + 16); g.font = "bold 13px -apple-system,sans-serif";
     });
 
-    // isotherms 0 °C and -10 °C
+    // isotherms 0 °C and -20 °C: icing is most likely in cloud between them
     const iso = (T, color, dash, label) => {
       g.strokeStyle = color; g.lineWidth = 1.8; g.setLineDash(dash); g.beginPath(); let started = false, lx = 0, ly = 0;
       for (let x = L0; x <= L0 + PW; x += 3) {
@@ -293,9 +309,11 @@
       return [lx, ly];
     };
     const z0 = iso(0, "#ff4d4f", [6, 4]);
-    iso(-10, "#ffb3b3", [2, 4]);
-    // label 0 °C near the middle
-    { const x = L0 + PW * .5, [A, B, f] = colAt(x); for (let z = 0; z < top; z += 100) { const t = v2(A, B, f, z, "t"); if (t != null && t <= 0) { tag(g, x, Y(z), "0°C", "#ff4d4f"); break; } } }
+    iso(-20, "#ff9ff3", [6, 4]);
+    // labels near the middle (−20 °C a little to the right so the two never sit on top of each other)
+    [[0, "0°C", "#ff4d4f", .5], [-20, "−20°C", "#ff9ff3", .68]].forEach(([T, lab, col, fx]) => {
+      const x = L0 + PW * fx, [A, B, f] = colAt(x);
+      for (let z = 0; z < top; z += 100) { const t = v2(A, B, f, z, "t"); if (t != null && t <= T) { tag(g, x, Y(z), lab, col, T ? "#16181d" : "#fff"); break; } } });
 
     // tropopause (lapse rate below 2 °C/1000 m above 500 hPa)
     g.strokeStyle = "#c9b458"; g.setLineDash([3, 3]); g.lineWidth = 1.4; g.beginPath(); let tst = false, tropY = null;
