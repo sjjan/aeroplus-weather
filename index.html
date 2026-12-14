@@ -291,7 +291,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 w";
+const APP_VERSION="2026-12-14 x";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -768,7 +768,7 @@ function renderRoute(){
   const d=nextHourUTC(), ds=d.toISOString().slice(0,10), ts=pad(d.getUTCHours())+":00";
   w.innerHTML=`<div class="gh">Route cross-section</div>
   <div class="grp" style="padding:12px 12px 14px">
-    <div class="fld"><label>Route – ICAO codes with a space, DCT and coordinates (5230N00445E) allowed</label>
+    <div class="fld"><label>Route – airports with a space, e.g. EHAM LFLB. Coordinates (5230N00445E) allowed${Gramet.API?", and all IFR waypoints and navaids":""}</label>
       <input id="rTxt" value="${esc(r.text)}" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="EHAM LFLB"></div>
     <div class="rgrid">
       <div class="fld"><label>Departure date (UTC)</label><input type="date" id="rDate" value="${ds}"></div>
@@ -786,7 +786,7 @@ async function runGramet(){
   if(ST.sat){ toast("Not available in SAT mode"); return; }
   const txt=document.getElementById("rTxt").value.trim(), fl=+document.getElementById("rFl").value||100, tas=+document.getElementById("rTas").value||120;
   const dep=new Date(document.getElementById("rDate").value+"T"+(document.getElementById("rTime").value||"12:00")+":00Z");
-  const P=Gramet.parse(txt,id=>STATIONS[id]);
+  const P=await Gramet.expand(txt,id=>STATIONS[id]);
   if(P.bad.length){ toast("Unknown: "+P.bad.join(", ")); return; }
   if(P.points.length<2){ toast("Enter at least two airports"); return; }
   if(isNaN(+dep)){ toast("Check the departure time"); return; }

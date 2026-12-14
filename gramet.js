@@ -7,24 +7,34 @@
  *   Gramet.table(data)           -> HTML table with wind/temperature/groundspeed at the cruise level
  *
  * Data source
- *   Today: Open-Meteo, GFS model on pressure levels (demo; commercial use needs an Open-Meteo plan).
- *   Later: the AeroPlus weather server, from our own GFS GRIB files. Set Gramet.SERVER to its URL.
- *   The server only has to answer one POST request:
+ *   Today: Open-Meteo, GFS model on pressure levels (demo; commercial use needs an Open-Meteo plan),
+ *   and only airports and coordinates in the route.
+ *   Later: two AeroPlusAPI functions on the Servoy server. Set Gramet.API to the AeroPlusAPI address
+ *   (and Gramet.creds when the app has a login); nothing else changes.
  *
- *   POST {SERVER}/route-profile
+ *   POST {API}routeExpand   - turn a route string into points, using the AeroPlus waypoint database
+ *   { "route":"EHAM NIK LFLB" }
+ *   -> { "points":[ {"id":"EHAM","type":"AD","lat":52.3086,"lon":4.7639},
+ *                   {"id":"NIK","type":"VOR","lat":51.16,"lon":4.18}, ... ],
+ *        "unknown":[ ], "airac":"2613" }
+ *   Same name in several places: take the one nearest to the previous point. Airways (e.g. UL607) may be expanded
+ *   into their points when the entry and exit points are given.
+ *
+ *   POST {API}routeProfile  - GFS from our own GRIB files for points along the route
  *   { "points":[{"lat":52.31,"lon":4.76}, ...], "from":"2026-12-14T15:00Z", "to":"2026-12-14T21:00Z",
  *     "levels":[1000,975,...,150] }
- *   ->
- *   { "model":"GFS 2026121412", "times":["2026-12-14T15:00Z", ...],          // hourly
- *     "points":[ { "elev":-3,                                                // terrain, metres
- *                  "cape":[..per time..], "precip":[..mm/h per time..],
- *                  "levels":{ "850":{"z":[m..],"t":[°C..],"rh":[%..],"cc":[%..],"ws":[kt..],"wd":[°..]}, ... } },
- *                ... ] }
- *   That is exactly the shape loadOpenMeteo() builds below, so nothing else changes.
+ *   -> { "model":"GFS 2026121412", "times":["2026-12-14T15:00Z", ...],          // hourly
+ *        "points":[ { "elev":-3,                                                // terrain, metres
+ *                     "cape":[..per time..], "precip":[..mm/h per time..],
+ *                     "levels":{ "850":{"z":[m..],"t":[°C..],"rh":[%..],"cc":[%..],"ws":[kt..],"wd":[°..]}, ... } },
+ *                   ... ] }
+ *   That is exactly the shape loadOpenMeteo() builds below.
+ *   Both calls send the usual AeroPlusAPI body (username, password, device_token) when Gramet.creds is set.
  */
 (function () {
   const G = {};
-  G.SERVER = null;                       // e.g. "https://meteo.aeroplus.nl/api"
+  G.API = null;                          // e.g. "https://www.aeroplus.nl/AeroPlus/servoy-service/rest_ws/AeroPlusAPI/"
+  G.creds = null;                        // {username, password} when the app has a login
   G.LEVELS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200, 150];
   const R = 3440.065, rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
 
@@ -111,11 +121,27 @@
     });
     return out;
   }
+  function post(fn, body) {
+    const h = { "Content-Type": "application/json" }; let b = body;
+    if (G.creds) { b = Object.assign({ username: G.creds.username, password: G.creds.password, device_token: "" }, body);
+      h.Authorization = "Basic " + btoa(unescape(encodeURIComponent(G.creds.username + ":" + G.creds.password))); }
+    return getJSON(G.API + fn, { method: "POST", headers: h, body: JSON.stringify(b) });
+  }
   async function loadServer(pts, from, to) {
-    const j = await getJSON(G.SERVER + "/route-profile", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ points: pts.map(p => ({ lat: +p.lat.toFixed(3), lon: +p.lon.toFixed(3) })), from: iso(from) + "Z", to: iso(to) + "Z", levels: G.LEVELS }) });
+    const j = await post("routeProfile", { points: pts.map(p => ({ lat: +p.lat.toFixed(3), lon: +p.lon.toFixed(3) })), from: iso(from) + "Z", to: iso(to) + "Z", levels: G.LEVELS });
     j.times = j.times.map(t => new Date(t)); return j;
   }
+  /* Route string -> points. With the AeroPlus server: all IFR waypoints, navaids and airways.
+     Without it (or when it fails): airports from lookup() and coordinates only. */
+  G.expand = async function (text, lookup) {
+    if (G.API) {
+      try {
+        const j = await post("routeExpand", { route: text.toUpperCase() });
+        if (j && Array.isArray(j.points)) return { points: j.points.map(p => ({ id: p.id, lat: +p.lat, lon: +p.lon, type: p.type })), bad: j.unknown || [], airac: j.airac };
+      } catch (e) { /* fall back to local lookup */ }
+    }
+    return G.parse(text, lookup);
+  };
 
   /* value of one variable at a point for time t (linear between hours) */
   function atTime(arr, times, t) {
@@ -155,7 +181,7 @@
     const est = route.total / Math.max(60, opts.tas) * 3600e3;
     const from = new Date(Math.floor(+opts.dep / 3600e3) * 3600e3 - 3600e3);
     const to = new Date(Math.ceil((+opts.dep + est * 1.6) / 3600e3) * 3600e3 + 3600e3);
-    const raw = G.SERVER ? await loadServer(route.pts, from, to) : await loadOpenMeteo(route.pts, from, to);
+    const raw = G.API ? await loadServer(route.pts, from, to) : await loadOpenMeteo(route.pts, from, to);
     // times: first pass on TAS, second pass with the wind at the cruise level
     const zfl = opts.fl * 100; let t = +opts.dep;
     const cols = route.pts.map((p, i) => ({ ...p, time: new Date(+opts.dep + p.d / opts.tas * 3600e3) }));
