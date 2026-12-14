@@ -265,7 +265,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 k";
+const APP_VERSION="2026-12-14 l";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -408,14 +408,15 @@ async function startRadar(){
   if(RLAYERS.length) return;
   try{ const j=await (await fetch("https://api.rainviewer.com/public/weather-maps.json",{cache:"no-store"})).json();
     RHOST=j.host; RFRAMES=(j.radar.past||[]).concat(j.radar.nowcast||[]);
-    RLAYERS=RFRAMES.map(f=>L.tileLayer(`${RHOST}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,{opacity:0,maxNativeZoom:7,maxZoom:12,zIndex:400,attribution:"RainViewer"}));
-    RLAYERS.forEach(l=>l.addTo(MAP));
+    RLAYERS=RFRAMES.map(f=>L.tileLayer(`${RHOST}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,{opacity:0,maxNativeZoom:7,maxZoom:12,zIndex:400,attribution:"RainViewer",keepBuffer:0,updateWhenZooming:false}));
     const s=document.getElementById("tslider"); s.max=RFRAMES.length-1; document.getElementById("timePill").style.display="flex";
     showFrame((j.radar.past||[]).length-1);
   }catch(e){ toast("Radar not available"); }
 }
-function stopRadar(){ clearInterval(RTIMER); RTIMER=null; RLAYERS.forEach(l=>MAP.removeLayer(l)); RLAYERS=[]; document.getElementById("timePill").style.display="none"; document.getElementById("playBtn").textContent="▶"; }
-function showFrame(i){ if(!RLAYERS.length) return; RIDX=i; RLAYERS.forEach((l,k)=>l.setOpacity(k===i?.6:0)); document.getElementById("tslider").value=i;
+function stopRadar(){ clearInterval(RTIMER); RTIMER=null; RLAYERS.forEach(l=>{ if(MAP.hasLayer(l)) MAP.removeLayer(l); }); RLAYERS=[]; document.getElementById("timePill").style.display="none"; document.getElementById("playBtn").textContent="▶"; }
+// only the shown frame and the next one are on the map: all frames at once crashes Safari when zooming in
+function showFrame(i){ if(!RLAYERS.length) return; RIDX=i; const nx=(i+1)%RLAYERS.length;
+  RLAYERS.forEach((l,k)=>{ const keep=k===i||k===nx; if(keep&&!MAP.hasLayer(l)) l.addTo(MAP); if(!keep&&MAP.hasLayer(l)) MAP.removeLayer(l); l.setOpacity(k===i?.6:0); }); document.getElementById("tslider").value=i;
   const d=new Date(RFRAMES[i].time*1000), fut=d>Date.now(); document.getElementById("ttime").textContent=hhmm(d)+(fut?" forecast":""); }
 function toggleAnim(){ const b=document.getElementById("playBtn"); if(RTIMER){ clearInterval(RTIMER); RTIMER=null; b.textContent="▶"; return; }
   b.textContent="❚❚"; RTIMER=setInterval(()=>showFrame((RIDX+1)%RFRAMES.length),650); }
@@ -598,8 +599,16 @@ function searchAp(q){
   const r=document.getElementById("srchRes"); q=q.trim().toUpperCase(); if(q.length<2){ r.innerHTML=""; return; }
   const out=[]; if(STATIONS[q]) out.push(STATIONS[q]);
   for(const id in STATIONS){ const s=STATIONS[id]; if(out.length>=8) break; if(s!==STATIONS[q]&&(id.startsWith(q)||s.name.toUpperCase().includes(q)||(s.city||"").toUpperCase().includes(q))) out.push(s); }
-  r.innerHTML=out.map(s=>`<div onclick="document.getElementById('q').value='';openAirport('${s.id}')"><b>${s.id}</b>${esc(s.name)} <span style="color:var(--muted);font-size:12px">${s.cc}</span></div>`).join("")||'<div style="color:var(--muted)">No airport found</div>';
+  r.innerHTML=out.map(s=>`<div onclick="goToAp('${s.id}')"><b>${s.id}</b>${esc(s.name)} <span style="color:var(--muted);font-size:12px">${s.cc}</span></div>`).join("")||'<div style="color:var(--muted)">No airport found</div>';
 }
+
+function goToAp(id){ const s=STATIONS[id]; if(!s) return;
+  const q=document.getElementById("q"); q.value=""; q.blur(); document.getElementById("srchRes").innerHTML="";
+  go("map"); MAP.setView([s.lat,s.lon],Math.max(MAP.getZoom(),9));
+  // brief ring around the airport so you can see where it is; tap its dot for the details
+  const ring=L.circleMarker([s.lat,s.lon],{radius:22,weight:3,color:"#2731bf",fill:false,interactive:false}).bindTooltip(id,{permanent:true,direction:"top",offset:[0,-20]}).addTo(MAP);
+  setTimeout(()=>MAP.removeLayer(ring),4000); }
+document.addEventListener("keydown",e=>{ if(e.key==="Enter"&&e.target&&e.target.id==="q"){ const v=e.target.value.trim().toUpperCase(); const f=document.querySelector("#srchRes div[onclick]"); if(STATIONS[v]) goToAp(v); else if(f) f.click(); } });
 
 /* ---------------- Airports (favourites) ---------------- */
 function renderList(){
