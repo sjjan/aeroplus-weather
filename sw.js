@@ -3,7 +3,7 @@
 // app opens instantly and works offline; a fresh copy is fetched in the background.
 // Bump CACHE_VERSION (and APP_VERSION in index.html) with every release:
 // that is what makes the app show "New version available".
-const CACHE_VERSION = '2026-12-14j';
+const CACHE_VERSION = '2026-12-14k';
 const CACHE_NAME = 'aeroplus-weather-' + CACHE_VERSION;
 
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './vendor/leaflet.js', './vendor/leaflet.css', './stations.json'];
@@ -37,17 +37,19 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
 
   if (request.mode === 'navigate') {
+    // network first, so a fresh page (title, icons, name) is always used when online;
+    // the cached copy is used offline or when the network is slower than 3 seconds
     event.respondWith(
-      caches.open(CACHE_NAME).then(cache =>
-        cache.match('./index.html').then(cached => {
-          const net = fetch(request).then(res => {
-            if (res && res.status === 200) cache.put('./index.html', res.clone());
-            return res;
-          });
-          if (cached) { event.waitUntil(net.catch(() => {})); return cached; }
-          return net;
-        })
-      )
+      caches.open(CACHE_NAME).then(cache => {
+        const net = fetch(request, { cache: 'no-store' }).then(res => {
+          if (res && res.status === 200) cache.put('./index.html', res.clone());
+          return res;
+        });
+        const slow = new Promise(r => setTimeout(r, 3000)).then(() => cache.match('./index.html'));
+        return Promise.race([net.catch(() => null), slow]).then(res => res
+          || net.catch(() => null).then(r => r || cache.match('./index.html'))
+          || caches.match('./index.html'));
+      })
     );
     return;
   }
