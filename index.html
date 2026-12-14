@@ -265,7 +265,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 f";
+const APP_VERSION="2026-12-14 g";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -554,7 +554,7 @@ function cldDraw(i){
     <rect x="${L0}" y="${T0}" width="${W-L0-R0}" height="${H-B0-T0}" fill="url(#sky)"/>`;
   for(let z=0;z<=ZMAX;z+=4000){ if(z<elev) continue; g+=`<line x1="${L0}" x2="${W-R0}" y1="${Y(z)}" y2="${Y(z)}" stroke="#ffffff" stroke-opacity=".45" stroke-dasharray="4 4"/><text x="${L0-7}" y="${Y(z)+4}" text-anchor="end" font-size="12" fill="#16181d">${z<1000?"SFC":"FL"+pad3(Math.round(z/100))}</text>`; }
   for(let tt=-50;tt<=50;tt+=20) g+=`<text x="${X(tt)}" y="${H-B0+18}" text-anchor="middle" font-size="12" fill="#16181d">${tt}°</text>`;
-  g+=`<text x="${L0-7}" y="${H-B0+18}" text-anchor="end" font-size="12" fill="#16181d">°C</text>`;
+  g+=`<text x="${L0-30}" y="${H-B0+18}" text-anchor="end" font-size="12" fill="#16181d">°C</text>`;
   // cloud layers from contiguous levels with cover >= 30 %
   const layers=[]; let cur=null;
   pts.forEach((x,k)=>{ const lo=k?(pts[k-1].z+x.z)/2:Math.max(elev,x.z-600), hi=k<pts.length-1?(x.z+pts[k+1].z)/2:x.z+800;
@@ -563,12 +563,20 @@ function cldDraw(i){
   layers.forEach((Ly,k)=>{ const z1=clipZ(Ly.z1), z2=clipZ(Math.max(Ly.z2,Ly.z1+900)); if(z2<=z1) return;
     const y1=Y(z1), y2=Y(z2), th=y1-y2, x0=L0+2, x1=W-R0-2, w=x1-x0;
     const cb=conv&&k===0; const fill=cb?"#7d828c":(Ly.cc>=80?"#b9bcc3":"#cfd2d8"), edge=cb?"#5b6170":"#6f8cc8";
-    const n=Math.max(3,Math.round(w/70)); let shapes="";
-    for(let b=0;b<n;b++){ if(Ly.cc<95&&rnd(k*31+b*7+Math.round(Ly.z1))>Ly.cc/100+.12) continue;
-      const bx=x0+(b+.5)*w/n, bw=w/n*(Ly.cc>=80?1.15:.92), r=Math.min(th*.55,bw*.32), top=y2+(cb?-th*.6:0);
-      shapes+=`<rect x="${bx-bw/2}" y="${y2+r*.6}" width="${bw}" height="${Math.max(6,th-r*.6)}" rx="${Math.min(r,(th-r*.6)/2)}"/>`;
-      shapes+=`<circle cx="${bx-bw*.22}" cy="${y2+r*.85}" r="${r*.8}"/><circle cx="${bx+bw*.08}" cy="${top+r*.75}" r="${r}"/><circle cx="${bx+bw*.3}" cy="${y2+r*.95}" r="${r*.7}"/>`; }
-    cl+=`<g stroke="${edge}" stroke-width="5" fill="${edge}">${shapes}</g><g fill="${fill}">${shapes}</g>`;
+    // split the band into pieces: full cover = one band, less cover = pieces with gaps
+    const n=7, slot=w/n, on=[]; for(let b=0;b<n;b++) on.push(Ly.cc>=90||rnd(k*31+b*7+Math.round(Ly.z1/100))<Ly.cc/100+.1);
+    const segs=[]; let st=-1; on.forEach((o,b)=>{ if(o&&st<0) st=b; if((!o||b===n-1)&&st>=0){ segs.push([st,o?b:b-1]); st=-1; } });
+    let shapes=""; const bump=Math.max(7,Math.min(22,th*.45));
+    segs.forEach(([a,b2],q)=>{ const sx=x0+a*slot+(a?6:0), ex=x0+(b2+1)*slot-(b2<n-1?6:0), sw=ex-sx;
+      const top=y2+bump*.55, bot=y1-bump*.35, hh=Math.max(4,bot-top);
+      shapes+=`<rect x="${sx}" y="${top}" width="${sw}" height="${hh}" rx="${Math.min(bump,hh/2)}"/>`;
+      const m=Math.max(1,Math.round(sw/(bump*1.6)));
+      for(let c=0;c<m;c++){ const cx=sx+bump*.8+c*(sw-bump*1.6)/Math.max(1,m-1), rr=bump*(.75+.35*rnd(q*13+c*5+k)), tower=cb&&c%3===1?th*.5:0;
+        shapes+=`<circle cx="${cx}" cy="${top+bump*.15-tower}" r="${rr+tower*.35}"/>`; if(tower) shapes+=`<rect x="${cx-rr}" y="${top-tower}" width="${rr*2}" height="${tower+2}"/>`; }
+      const mb=Math.max(1,Math.round(sw/(bump*2.4)));
+      for(let c=0;c<mb;c++){ const cx=sx+bump+c*(sw-bump*2)/Math.max(1,mb-1); shapes+=`<circle cx="${cx}" cy="${bot}" r="${bump*.55}"/>`; }
+    });
+    cl+=`<g stroke="${edge}" stroke-width="4" fill="${edge}">${shapes}</g><g fill="${fill}">${shapes}</g>`;
     lab+=`<text x="${W-R0-8}" y="${y1-6}" text-anchor="end" font-size="13" font-weight="700" fill="${cb?"#ffffff":"#3f63b8"}">${cb?"CB / TCU":"Clouds"}</text>`;
   });
   // freezing level band
