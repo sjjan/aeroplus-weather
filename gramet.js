@@ -97,13 +97,39 @@
 
   /* ---------- data ---------- */
   const iso = d => d.toISOString().slice(0, 13) + ":00";
+  const CACHE = new Map(); // same request again within 30 minutes: no new call
+  G.LIMIT_MSG = "Open-Meteo's free hourly limit for this connection has been reached. Try again within the hour.";
   async function getJSON(u, opt) {
+    const hit = !opt && CACHE.get(u); if (hit && Date.now() - hit.at < 30 * 60e3) return hit.j;
     let err; for (let i = 0; i < 2; i++) {
-      try { const r = await fetch(u, opt); if (r.ok) return await r.json(); err = new Error("HTTP " + r.status); } catch (e) { err = e; }
+      try { const r = await fetch(u, opt);
+        if (r.ok) { const j = await r.json(); if (!opt) CACHE.set(u, { at: Date.now(), j }); return j; }
+        err = new Error("HTTP " + r.status); if (r.status === 429) { err.limit = true; err.message = G.LIMIT_MSG; throw err; }
+      } catch (e) { if (e.limit) throw e; err = e; }
       await new Promise(r => setTimeout(r, 700));
     } throw err;
   }
-  async function loadOpenMeteo(pts, from, to) {
+  /* Open-Meteo counts every location (and every 10 variables) as a call, with an hourly limit per connection.
+     So fetch at most MAX_FETCH points along the route and interpolate the samples in between. */
+  G.MAX_FETCH = 16;
+  async function loadOpenMeteo(all, from, to) {
+    const n = all.length, m = Math.min(n, G.MAX_FETCH), idx = [];
+    for (let k = 0; k < m; k++) { const i = Math.round(k * (n - 1) / Math.max(1, m - 1)); if (idx[idx.length - 1] !== i) idx.push(i); }
+    const raw = await loadOpenMeteoAt(idx.map(i => all[i]), from, to);
+    if (idx.length === n) return raw;
+    const mixArr = (a, b, f) => a && b ? a.map((v, k) => v == null ? b[k] : b[k] == null ? v : v + (b[k] - v) * f) : (a || b);
+    const points = all.map((p, i) => {
+      let j = 0; while (j < idx.length - 2 && idx[j + 1] < i) j++;
+      const ia = idx[j], ib = idx[Math.min(idx.length - 1, j + 1)], A = raw.points[j], B = raw.points[Math.min(idx.length - 1, j + 1)];
+      const f = ib > ia ? (all[i].d - all[ia].d) / Math.max(1e-6, all[ib].d - all[ia].d) : 0;
+      if (f <= 0) return A; if (f >= 1) return B;
+      const L = {}; G.LEVELS.forEach(lv => { const a = A.levels[lv], b = B.levels[lv];
+        L[lv] = { z: mixArr(a.z, b.z, f), t: mixArr(a.t, b.t, f), rh: mixArr(a.rh, b.rh, f), cc: mixArr(a.cc, b.cc, f), ws: mixArr(a.ws, b.ws, f), wd: f < .5 ? a.wd : b.wd }; });
+      return { elev: A.elev + (B.elev - A.elev) * f, cape: mixArr(A.cape, B.cape, f), precip: mixArr(A.precip, B.precip, f), levels: L };
+    });
+    return { ...raw, points };
+  }
+  async function loadOpenMeteoAt(pts, from, to) {
     const P = G.LEVELS, vars = [];
     P.forEach(p => vars.push(`temperature_${p}hPa`, `relative_humidity_${p}hPa`, `cloud_cover_${p}hPa`,
       `geopotential_height_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`));
