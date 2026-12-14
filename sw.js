@@ -3,10 +3,10 @@
 // app opens instantly and works offline; a fresh copy is fetched in the background.
 // Bump CACHE_VERSION (and APP_VERSION in index.html) with every release:
 // that is what makes the app show "New version available".
-const CACHE_VERSION = '2026-12-14t';
+const CACHE_VERSION = '2026-12-14u';
 const CACHE_NAME = 'aeroplus-weather-' + CACHE_VERSION;
 
-const CORE_ASSETS = ['./', './index.html', './manifest.json', './vendor/leaflet.js', './vendor/leaflet.css', './stations.json'];
+const CORE_ASSETS = ['./', './index.html', './manifest.json', './vendor/leaflet.js', './vendor/leaflet.css', './vendor/topojson-client.min.js', './vendor/countries-50m.json', './stations.json'];
 const EXTRA_ASSETS = ['./img/dot_green.png', './img/dot_blue.png', './img/dot_yellow.png', './img/dot_orange.png', './img/dot_red.png', './img/dot_grey.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', event => {

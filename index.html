@@ -159,7 +159,8 @@ body.app{overflow:hidden}
 #mapPage{position:fixed;left:0;right:0;top:var(--mapTop,108px);bottom:calc(62px + env(safe-area-inset-bottom))}
 #map{position:absolute;inset:0;background:#dfe5ec}
 .basetiles{filter:saturate(.55) brightness(1.04)}
-#map.sat{background-color:#e9ecef;background-image:linear-gradient(#c9ced6 1px,transparent 1px),linear-gradient(90deg,#c9ced6 1px,transparent 1px);background-size:40px 40px}
+#map.sat{background:#dce8f3}
+.satlbl{font-size:11px;font-weight:700;color:#1d2a52;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;white-space:nowrap}
 .leaflet-container{font-family:inherit}
 .fbtn{position:absolute;z-index:500;width:46px;height:46px;border-radius:50%;border:none;background:rgba(32,36,52,.82);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,.25);cursor:pointer;backdrop-filter:blur(6px)}
 .fbtn svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -255,6 +256,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
 <div class="toast" id="toast"></div>
 
 <script src="vendor/leaflet.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
 <script>
 (function(){ const ua=navigator.userAgent, ios=/iPhone|iPad|iPod/.test(ua)||(ua.includes("Mac")&&navigator.maxTouchPoints>1);
   if(ios) document.documentElement.style.setProperty("--edge","40px"); })();
@@ -269,7 +271,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 t";
+const APP_VERSION="2026-12-14 u";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -355,6 +357,20 @@ function setBase(){
   if(BASE){ MAP.removeLayer(BASE); BASE=null; }
   document.getElementById("map").classList.toggle("sat",!!ST.sat);
   if(!ST.sat) BASE=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap",className:"basetiles"}).addTo(MAP);
+  else satOutline();
+}
+// SAT mode: coastlines and borders drawn from a small world map stored in the app (no map tiles, no data use)
+let OUTLINE=null, OUTLINE_DATA=null;
+async function satOutline(){
+  try{ if(!OUTLINE_DATA){ const topo=await (await fetch("vendor/countries-50m.json")).json();
+      OUTLINE_DATA={land:topojson.feature(topo,topo.objects.land),borders:topojson.mesh(topo,topo.objects.countries,(a,b)=>a!==b)}; }
+    if(!ST.sat||BASE) return;
+    if(!MAP.getPane("outline")){ MAP.createPane("outline"); MAP.getPane("outline").style.zIndex=150; }
+    const r=L.canvas({pane:"outline",padding:.3});
+    BASE=L.layerGroup([L.geoJSON(OUTLINE_DATA.land,{pane:"outline",renderer:r,interactive:false,style:{color:"#8d9ab3",weight:1,fillColor:"#f6f4ee",fillOpacity:1}}),
+      L.geoJSON(OUTLINE_DATA.borders,{pane:"outline",renderer:r,interactive:false,style:{color:"#a9b1c4",weight:1,dashArray:"4 3"}})]).addTo(MAP);
+    BASE.getAttribution=()=>"Natural Earth";
+  }catch(e){}
 }
 function visibleStations(limit){
   const b=MAP.getBounds().pad(.05), out=[];
@@ -381,6 +397,7 @@ function drawStations(){
     if(big) L.marker([s.lat,s.lon],{icon:dotIcon(cat,px),keyboard:false,title:s.id}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER);
     else L.circleMarker([s.lat,s.lon],{renderer:CANVAS,radius:z<4?3.5:5,weight:1,color:"#3a3f4a",fillColor:CAT[cat],fillOpacity:1}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER);
   });
+  if(ST.sat&&z>=7&&withM.length<=300) withM.forEach(s=>L.marker([s.lat,s.lon],{interactive:false,keyboard:false,icon:L.divIcon({className:"satlbl",html:s.id,iconSize:[40,14],iconAnchor:[-14,7]})}).addTo(STN_LAYER));
   if(z>=9) vis.filter(s=>!METAR[s.id]).slice(0,200).forEach(s=>{
     L.circleMarker([s.lat,s.lon],{renderer:CANVAS,radius:4,weight:1.5,color:"#6a7596",fillColor:"#fff",fillOpacity:1}).bindTooltip(s.id,{direction:"right"}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER); });
 }
