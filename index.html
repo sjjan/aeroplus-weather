@@ -265,7 +265,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 g";
+const APP_VERSION="2026-12-14 h";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -559,6 +559,10 @@ function cldDraw(i){
   const layers=[]; let cur=null;
   pts.forEach((x,k)=>{ const lo=k?(pts[k-1].z+x.z)/2:Math.max(elev,x.z-600), hi=k<pts.length-1?(x.z+pts[k+1].z)/2:x.z+800;
     if(x.cc>=30){ if(!cur){ cur={z1:lo,z2:hi,cc:x.cc,n:1}; layers.push(cur);} else { cur.z2=hi; cur.cc=Math.max(cur.cc,x.cc); cur.n++; } } else cur=null; });
+  // split very thick layers into stacked bands of about 4000 ft, like the iOS diagram
+  for(let k=layers.length-1;k>=0;k--){ const Ly=layers[k], d=Ly.z2-Ly.z1; if(d>5500){ const m=Math.ceil(d/4200), part=d/m, add=[];
+      for(let q=0;q<m;q++){ const z1=Ly.z1+q*part+(q?250:0), z2=Ly.z1+(q+1)*part-250; const lv=pts.filter(x=>x.z>=z1-500&&x.z<=z2+500); add.push({z1,z2,cc:lv.length?Math.max(...lv.map(x=>x.cc)):Ly.cc}); }
+      layers.splice(k,1,...add.filter(x=>x.cc>=30)); } }
   let cl="", lab="";
   layers.forEach((Ly,k)=>{ const z1=clipZ(Ly.z1), z2=clipZ(Math.max(Ly.z2,Ly.z1+900)); if(z2<=z1) return;
     const y1=Y(z1), y2=Y(z2), th=y1-y2, x0=L0+2, x1=W-R0-2, w=x1-x0;
