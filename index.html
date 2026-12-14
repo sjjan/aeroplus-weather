@@ -158,6 +158,7 @@ small.hint{display:block;font-size:11.5px;color:var(--muted);margin-top:5px;line
 body.app{overflow:hidden}
 #mapPage{position:fixed;left:0;right:0;top:var(--mapTop,108px);bottom:calc(62px + env(safe-area-inset-bottom))}
 #map{position:absolute;inset:0;background:#dfe5ec}
+.basetiles{filter:saturate(.55) brightness(1.04)}
 #map.sat{background-color:#e9ecef;background-image:linear-gradient(#c9ced6 1px,transparent 1px),linear-gradient(90deg,#c9ced6 1px,transparent 1px);background-size:40px 40px}
 .leaflet-container{font-family:inherit}
 .fbtn{position:absolute;z-index:500;width:46px;height:46px;border-radius:50%;border:none;background:rgba(32,36,52,.82);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,.25);cursor:pointer;backdrop-filter:blur(6px)}
@@ -262,7 +263,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 a";
+const APP_VERSION="2026-12-14 b";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -343,7 +344,7 @@ function initMap(){
 function setBase(){
   if(BASE){ MAP.removeLayer(BASE); BASE=null; }
   document.getElementById("map").classList.toggle("sat",!!ST.sat);
-  if(!ST.sat) BASE=L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{subdomains:"abcd",maxZoom:19,attribution:"© OpenStreetMap © CARTO"}).addTo(MAP);
+  if(!ST.sat) BASE=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap",className:"basetiles"}).addTo(MAP);
 }
 function visibleStations(limit){
   const b=MAP.getBounds().pad(.05), out=[];
@@ -410,7 +411,7 @@ async function startRadar(){
   }catch(e){ toast("Radar not available"); }
 }
 function stopRadar(){ clearInterval(RTIMER); RTIMER=null; RLAYERS.forEach(l=>MAP.removeLayer(l)); RLAYERS=[]; document.getElementById("timePill").style.display="none"; document.getElementById("playBtn").textContent="▶"; }
-function showFrame(i){ if(!RLAYERS.length) return; RIDX=i; RLAYERS.forEach((l,k)=>l.setOpacity(k===i?.72:0)); document.getElementById("tslider").value=i;
+function showFrame(i){ if(!RLAYERS.length) return; RIDX=i; RLAYERS.forEach((l,k)=>l.setOpacity(k===i?.6:0)); document.getElementById("tslider").value=i;
   const d=new Date(RFRAMES[i].time*1000), fut=d>Date.now(); document.getElementById("ttime").textContent=hhmm(d)+(fut?" forecast":""); }
 function toggleAnim(){ const b=document.getElementById("playBtn"); if(RTIMER){ clearInterval(RTIMER); RTIMER=null; b.textContent="▶"; return; }
   b.textContent="❚❚"; RTIMER=setInterval(()=>showFrame((RIDX+1)%RFRAMES.length),650); }
@@ -557,7 +558,7 @@ function renderSettings(){
       <div class="lyr"><div class="tt"><b>RainViewer</b><span>Rain radar mosaic and nowcast</span></div></div>
       <div class="lyr"><div class="tt"><b>EUMETSAT</b><span>Infrared, cloud top height, satellite precipitation, MTG lightning</span></div></div>
       <div class="lyr"><div class="tt"><b>Open-Meteo</b><span>Model forecasts, vertical profiles and winds aloft</span></div></div>
-      <div class="lyr"><div class="tt"><b>OpenStreetMap / CARTO</b><span>Base map · airport data from OurAirports</span></div></div></div>
+      <div class="lyr"><div class="tt"><b>OpenStreetMap</b><span>Base map · airport data from OurAirports</span></div></div></div>
     <div class="note">© ${new Date().getFullYear()} AeroPlus Aviation Software BV</div>`;
 }
 function setSat(on){ ST.sat=on; save(); setBase(); applyLayers(); loadMetars(); toast(on?"SAT mode on":"SAT mode off"); }

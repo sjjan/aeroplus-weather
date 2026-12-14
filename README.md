@@ -10,6 +10,6 @@ Web version (PWA) of the AeroPlus Aviation Weather iOS app, for iPad and iPhone.
 
 The iOS app used the AeroPlus weather server (`meteo.aeroplus.nl`, plain http, no CORS), which a web app can't call. Official TAFs and SIGMETs need that server (or aviationweather.gov) through a pass-through in the AeroPlus (Servoy) API; that is the next step.
 
-Data sources: metar.vatsim.net, RainViewer, EUMETSAT View, Open-Meteo, OpenStreetMap/CARTO, OurAirports (`stations.json`).
+Data sources: metar.vatsim.net, RainViewer, EUMETSAT View, Open-Meteo, OpenStreetMap, OurAirports (`stations.json`).
 
 Release: bump `APP_VERSION` in `index.html` **and** `CACHE_VERSION` in `sw.js`.
