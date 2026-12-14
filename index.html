@@ -263,7 +263,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 c";
+const APP_VERSION="2026-12-14 d";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -427,7 +427,7 @@ async function _loadWinds(){
     let j=await (await fetch(url)).json(); if(!Array.isArray(j)) j=[j];
     if(WIND_LAYER) MAP.removeLayer(WIND_LAYER); WIND_LAYER=L.layerGroup().addTo(MAP);
     j.forEach((r,k)=>{ const c=r.current; if(!c) return; const sp=Math.round(c[`wind_speed_${p}hPa`]), dr=Math.round(c[`wind_direction_${p}hPa`]/10)*10, t=Math.round(c[`temperature_${p}hPa`]);
-      const html=`<div class="wa"><svg viewBox="-15 -15 30 30"><g transform="rotate(${dr+180})"><path d="M0 -12 L0 10 M-5 4 L0 11 L5 4" stroke="#2731bf" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></svg>${pad3(dr)}/${sp}<br><span style="color:${t<0?"#2f6fed":"#c0392b"}">${t>0?"+":""}${t}°</span></div>`;
+      const html=`<div class="wa"><svg viewBox="-15 -15 30 30"><g transform="rotate(${dr})"><path d="M0 -12 L0 10 M-5 4 L0 11 L5 4" stroke="#2731bf" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></svg>${pad3(dr)}/${sp}<br><span style="color:${t<0?"#2f6fed":"#c0392b"}">${t>0?"+":""}${t}°</span></div>`;
       L.marker([+lats[k],+lons[k]],{icon:L.divIcon({className:"",html,iconSize:[60,50],iconAnchor:[30,15]}),interactive:false}).addTo(WIND_LAYER); });
   }catch(e){ toast("Winds aloft not available"); }
 }
