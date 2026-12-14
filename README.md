@@ -2,7 +2,7 @@
 
 Web version (PWA) of the AeroPlus Aviation Weather iOS app, for iPad and iPhone.
 
-- **Map:** every METAR station coloured by flight category (VFR / MVFR / IFR / LIFR) with a wind barb.
+- **Map:** every METAR station as a coloured dot, same images, colours and limits as the iOS app (green VFR, blue marginal VFR, yellow IFR, orange intensive IFR, red very intensive IFR, grey no data). Tap a dot for details.
 - **Layers:** rain radar with animation (RainViewer); satellite precipitation, infrared, cloud top height and MTG lightning (EUMETSAT, Europe and Africa); winds aloft at FL050–FL300 (Open-Meteo).
 - **Airport:** decoded METAR, nearby stations, model forecast for the next 24 h (clearly marked: not a TAF), vertical temperature/dew point profile with cloud layers, freezing level and icing risk.
 - **Airports tab:** favourites with their current METAR.

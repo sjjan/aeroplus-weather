@@ -174,8 +174,10 @@ body.app{overflow:hidden}
 #timePill{position:absolute;z-index:500;left:50%;transform:translateX(-50%);bottom:14px;background:rgba(32,36,52,.86);color:#fff;border-radius:14px;padding:8px 12px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;box-shadow:0 3px 12px rgba(0,0,0,.25);backdrop-filter:blur(6px);white-space:nowrap}
 #timePill button{background:none;border:none;color:#fff;font-size:16px;cursor:pointer;padding:0 2px}
 #timePill input[type=range]{width:min(180px,32vw);accent-color:#fff}
-#legend{position:absolute;z-index:500;left:12px;bottom:14px;background:rgba(255,255,255,.95);border-radius:12px;padding:7px 10px;font-size:11.5px;box-shadow:0 3px 12px rgba(0,0,0,.15);display:flex;gap:9px;align-items:center}
+#legend{position:absolute;z-index:500;left:12px;bottom:14px;cursor:pointer;background:rgba(255,255,255,.95);border-radius:12px;padding:7px 10px;font-size:11.5px;box-shadow:0 3px 12px rgba(0,0,0,.15);display:flex;gap:9px;align-items:center}
 #legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+@media(max-width:700px){ #legend{bottom:66px} #legend span{font-size:11px} }
+.leaflet-marker-icon.dot{cursor:pointer}
 .stn{position:relative}
 .stn .d{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;border:2px solid #2a2f3a;box-shadow:inset -3px -3px 5px rgba(0,0,0,.25),inset 2px 2px 4px rgba(255,255,255,.5)}
 .stn .l{position:absolute;left:12px;top:-8px;font-size:11px;font-weight:800;color:#1b1f2a;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
@@ -231,7 +233,7 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
     <button class="fbtn" style="left:12px;top:12px" onclick="locateMe()" title="My location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
     <button class="fbtn" style="left:12px;top:66px" onclick="loadMetars(true);refreshOverlays()" title="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5M20 20v-4h-4"/></svg></button>
     <button class="fbtn" id="lyrBtn" style="right:12px;top:12px" onclick="openLayers()" title="Layers"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
-    <div id="legend"><span><i style="background:#1f9d57"></i>VFR</span><span><i style="background:#2f6fed"></i>MVFR</span><span><i style="background:#e8632f"></i>IFR</span><span><i style="background:#c2185b"></i>LIFR</span></div>
+    <div id="legend" onclick="openLayers()"><span><i style="background:#268e26"></i>VFR</span><span><i style="background:#3a5ae7"></i>MVFR</span><span><i style="background:#e48206"></i>IFR</span><span><i style="background:#df3e11"></i>Int.</span><span><i style="background:#ad0000"></i>V.int.</span></div>
     <div id="timePill" style="display:none"><button onclick="toggleAnim()" id="playBtn">▶</button><input type="range" id="tslider" min="0" max="0" value="0" oninput="showFrame(+this.value)"><span id="ttime">--:--</span></div>
   </div>
 
@@ -263,11 +265,14 @@ table.fc td:first-child,table.fc th:first-child{text-align:left;padding-left:12p
      Satellite      EUMETSAT View (infrared, precipitation, cloud tops, MTG lightning)
      Model forecast Open-Meteo (surface, pressure levels, winds aloft)
    ===================================================================== */
-const APP_VERSION="2026-12-14 d";
+const APP_VERSION="2026-12-14 e";
 const LS="aeroplus_weather_v1";
 const pad=n=>String(n).padStart(2,"0");
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const CAT={VFR:"#1f9d57",MVFR:"#2f6fed",IFR:"#e8632f",LIFR:"#c2185b",NONE:"#b9bfca",OLD:"#b9bfca"};
+/* Colours and limits exactly as in the iOS app (WeatherUtils.m / WeatherReport.m) */
+const CAT={VFR:"#268e26",MVFR:"#3a5ae7",IFR:"#e48206",IIFR:"#df3e11",VIIFR:"#ad0000",NONE:"#cccccc",OLD:"#cccccc"};
+const CATIMG={VFR:"green",MVFR:"blue",IFR:"yellow",IIFR:"orange",VIIFR:"red",NONE:"grey",OLD:"grey"};
+const CATNAME={VFR:"VFR",MVFR:"Marginal VFR",IFR:"IFR",IIFR:"Intensive IFR",VIIFR:"Very intensive IFR",NONE:"No data"};
 
 let ST=load();
 function load(){ let s=null; try{ s=JSON.parse(localStorage.getItem(LS)); }catch(e){} return Object.assign({favs:["EHAM","EHRD","EHTE","EHLE","FAOR","FALA","FBMN","FVFA"],layers:{metar:true,radar:true},sat:false,center:[52.2,5.3],zoom:7,wlevel:850,disclaimer:false},s||{}); }
@@ -312,11 +317,12 @@ function parseMetar(id,raw){
   }
   const ceil=m.clouds.filter(c=>/BKN|OVC|VV/.test(c.c)&&c.h!=null).map(c=>c.h).sort((a,b)=>a-b)[0];
   m.ceil=ceil==null?null:ceil;
-  const v=m.vis, c=m.ceil==null?99999:m.ceil;
-  if(v==null&&m.ceil==null) m.cat="NONE";
-  else if(c<500||(v!=null&&v<1600)) m.cat="LIFR";
-  else if(c<1000||(v!=null&&v<4800)) m.cat="IFR";
-  else if(c<=3000||(v!=null&&v<=8000)) m.cat="MVFR";
+  const v=m.vis==null?8000:m.vis, c=m.ceil==null?3000:m.ceil;
+  if(m.vis==null&&m.ceil==null&&!m.clouds.length&&!m.noclouds) m.cat="NONE";
+  else if(v<800||c<200) m.cat="VIIFR";
+  else if(v<1500||c<500) m.cat="IIFR";
+  else if(v<5000||c<1000) m.cat="IFR";
+  else if(v<8000||c<3000) m.cat="MVFR";
   else m.cat="VFR";
   if(m.time&&Date.now()-m.time>3*3600e3) m.old=true;
   return m;
@@ -360,18 +366,16 @@ function barbSvg(dir,spd,color){
   if(k>=5){ f+=`<path d="M0 ${y} L-5 ${y-2}" />`; }
   return `<svg viewBox="-30 -30 60 60"><g transform="rotate(${dir})" stroke="${color}" stroke-width="2" stroke-linecap="round"><path d="M0 -10 L0 -27"/>${f}</g></svg>`;
 }
+const ICONS={};
+function dotIcon(cat,px){ const k=cat+px; return ICONS[k]||(ICONS[k]=L.icon({iconUrl:`img/dot_${CATIMG[cat]}.png`,iconSize:[px,px],iconAnchor:[px/2,px/2],className:"dot"})); }
 function drawStations(){
   if(!MAP) return; STN_LAYER.clearLayers(); if(!ST.layers.metar) return;
   const z=MAP.getZoom(), vis=visibleStations();
   const withM=vis.filter(s=>METAR[s.id]);
-  const detailed=z>=6&&withM.length<=450;
-  withM.forEach(s=>{ const m=METAR[s.id], col=m.old?CAT.OLD:CAT[m.cat];
-    if(detailed){
-      const html=`<div class="stn"><div class="d" style="background:${col}"></div>${barbSvg(m.wdir,m.wspd,"#1b1f2a")}${z>=8?`<div class="l">${s.id}</div>`:""}</div>`;
-      L.marker([s.lat,s.lon],{icon:L.divIcon({className:"",html,iconSize:[0,0]}),keyboard:false}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER);
-    } else {
-      L.circleMarker([s.lat,s.lon],{renderer:CANVAS,radius:z<4?3:5,weight:1,color:"#2a2f3a",fillColor:col,fillOpacity:1}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER);
-    }
+  const big=z>=6&&withM.length<=600, px=z>=9?26:z>=7?22:18;
+  withM.forEach(s=>{ const m=METAR[s.id], cat=m.old?"OLD":m.cat;
+    if(big) L.marker([s.lat,s.lon],{icon:dotIcon(cat,px),keyboard:false,title:s.id}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER);
+    else L.circleMarker([s.lat,s.lon],{renderer:CANVAS,radius:z<4?3.5:5,weight:1,color:"#3a3f4a",fillColor:CAT[cat],fillOpacity:1}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER);
   });
   if(z>=9) vis.filter(s=>!METAR[s.id]).slice(0,200).forEach(s=>{
     L.circleMarker([s.lat,s.lon],{renderer:CANVAS,radius:4,weight:1.5,color:"#6a7596",fillColor:"#fff",fillOpacity:1}).bindTooltip(s.id,{direction:"right"}).on("click",()=>openAirport(s.id)).addTo(STN_LAYER); });
@@ -437,7 +441,7 @@ function openLayers(){
   sheet(`<h3>Map layers</h3>${ST.sat?`<div class="warnbox">SAT mode is on: only METARs are loaded, to save data on a satellite connection.</div>`:""}
     <div class="grp">${LAYERS.map(([k,t,d])=>`<div class="lyr"><div class="tt"><b>${t}</b><span>${d}</span></div><button class="sw ${ST.layers[k]?"on":""}" ${ST.sat&&k!=="metar"&&k!=="winds"?"disabled style='opacity:.4'":""} onclick="toggleLayer('${k}',this)"></button></div>`).join("")}</div>
     <div class="gh">Winds aloft level</div><div class="segs">${LEVELS.map(([p,n])=>`<button class="${ST.wlevel==p?"on":""}" onclick="setLevel(${p})">${n}</button>`).join("")}</div>
-    <div class="note">Flight categories: VFR ceiling above 3000 ft and visibility above 8 km · MVFR ceiling 1000–3000 ft or visibility 5–8 km · IFR ceiling 500–1000 ft or visibility 1.6–5 km · LIFR below that. Grey: no report in the last 3 hours.</div>`);
+    <div class="gh">Station colours</div><div class="grp">${["VFR","MVFR","IFR","IIFR","VIIFR"].map((k,i)=>`<div class="lyr"><img src="img/dot_${CATIMG[k]}.png" width="22" height="22"><div class="tt"><b>${CATNAME[k]}</b><span>${["Ceiling 3000 ft or more and visibility 8 km or more","Ceiling below 3000 ft or visibility below 8 km","Ceiling below 1000 ft or visibility below 5 km","Ceiling below 500 ft or visibility below 1500 m","Ceiling below 200 ft or visibility below 800 m"][i]}</span></div></div>`).join("")}<div class="lyr"><img src="img/dot_grey.png" width="22" height="22"><div class="tt"><b>No data</b><span>No report in the last 3 hours</span></div></div></div>`);
 }
 function toggleLayer(k,b){ b.classList.toggle("on"); ST.layers[k]=b.classList.contains("on"); save(); applyLayers(); }
 function setLevel(p){ ST.wlevel=p; save(); if(!ST.layers.winds){ ST.layers.winds=true; } applyLayers(); openLayers(); }
@@ -468,7 +472,7 @@ function drawAirport(){
 function metarView(s,m){
   if(!m) return `<div class="warnbox">No METAR for ${s.id}. Nearest reports:</div>`+nearbyView(s);
   const cl=m.cavok?"CAVOK":m.clouds.length?m.clouds.map(c=>`${CLOUD[c.c]} ${c.h!=null?c.h.toLocaleString("en-GB")+" ft":""}${c.t?" "+c.t:""}`).join("<br>"):(m.noclouds?"No significant cloud":"–");
-  return `<div style="margin:8px 0 10px"><span class="cat" style="background:${m.old?CAT.OLD:CAT[m.cat]}">${m.cat==="NONE"?"–":m.cat}</span> <span style="font-size:13px;color:var(--muted);margin-left:6px">${m.time?`Observed ${utc(m.time)} · ${ago(m.time)}`:""}${m.old?" · outdated":""}</span></div>
+  return `<div style="margin:8px 0 10px"><span class="cat" style="background:${m.old?CAT.OLD:CAT[m.cat]}">${CATNAME[m.cat]}</span> <span style="font-size:13px;color:var(--muted);margin-left:6px">${m.time?`Observed ${utc(m.time)} · ${ago(m.time)}`:""}${m.old?" · outdated":""}</span></div>
     <div class="raw">${esc(s.id+" "+m.raw)}</div>
     <div class="dec">
       <div class="c"><div class="k">Wind</div><div class="v">${windTxt(m)}</div></div>
